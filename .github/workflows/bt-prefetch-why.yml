@@ -1,50 +1,39 @@
 name: bt-prefetch-why
-# Throwaway check on my own fork: is a small difference caused by code placement or by register allocation in the parser ?
+# Throwaway check on my own fork: targets where the prefetch compiles to nothing. Large inputs must not get slower there.
 on:
   push:
     branches: [ bt-prefetch-why ]
 permissions:
   contents: read
 jobs:
-  why:
-    name: ${{ matrix.os }} / ${{ matrix.cc }} #${{ matrix.n }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-26.04-arm, cc: clang-22, n: 1 }
-          - { os: ubuntu-26.04-arm, cc: clang-22, n: 2 }
-          - { os: ubuntu-26.04-arm, cc: gcc-15, n: 1 }
-          - { os: ubuntu-24.04-arm, cc: gcc-13, n: 1 }
-          - { os: ubuntu-24.04-arm, cc: clang-18, n: 1 }
-          - { os: ubuntu-26.04, cc: clang-22, n: 1 }
-          - { os: ubuntu-26.04, cc: gcc-15, n: 1 }
-          - { os: ubuntu-26.04, cc: clang-22, n: 2 }
-          - { os: ubuntu-24.04, cc: gcc-13, n: 1 }
-          - { os: ubuntu-24.04, cc: clang-18, n: 1 }
-          - { os: ubuntu-22.04, cc: gcc-11, n: 1 }
-    runs-on: ${{ matrix.os }}
+  noprefetch:
+    name: no prefetch instruction
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      CC: ${{ matrix.cc }}
-      V: pad cand g1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
-      - name: machine
-        run: lscpu; $CC --version | head -1
+      - name: tools
+        run: |
+          sudo apt-get update > /dev/null; sudo apt-get install -y gcc-multilib valgrind libc6-dbg > /dev/null; sudo dpkg --add-architecture i386; sudo apt-get update > /dev/null; sudo apt-get install -y libc6-dbg:i386 > /dev/null || true
+          lscpu | grep "Model name"; gcc --version | head -1; valgrind --version
       - name: corpus and sources
         run: |
           mkdir -p dl c && cd dl
-          for f in dickens mozilla samba webster; do
+          for f in dickens mozilla samba nci; do
             curl -sSLf --retry 5 -o $f.zip https://raw.githubusercontent.com/MiloszKrajewski/SilesiaCorpus/master/$f.zip
-            python3 -m zipfile -e $f.zip . && rm $f.zip; head -c 1048576 $f > ../c/$f.1m; head -c 100000 $f > ../c/$f.t
+            python3 -m zipfile -e $f.zip . && rm $f.zip; head -c 8388608 $f > ../c/$f; head -c 1048576 $f > ../c/$f.1m
           done
-          cd ..; cat c/dickens.t c/mozilla.t c/samba.t > c/tiny.bin; mkdir -p src; cp -r lib base-lib; mkdir src/base && cp -r lib src/base/lib
-          for v in $V; do mkdir src/$v && cp -r lib src/$v/lib && patch -s -p1 -d src/$v < lab/$v.patch; done
-      - name: build
+          cd ..; mkdir -p src; for v in base cand new; do mkdir src/$v && cp -r lib src/$v/lib; if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi; done; chmod +x lab/gcc32
+      - name: exact instruction counts
         run: |
-          S="base:src/base"; for v in $V; do S="$S $v:src/$v"; done
-          python3 lab/lay2.py build bin 24 $S
-          for v in $V; do echo "parser in $v: $(python3 lab/samecode.py bin/base/zstd_opt.s bin/$v/zstd_opt.s | grep -E "identical|opt[02] " | tr '\n' ' ' | tr -s ' ')"; done
-      - name: small inputs
-        run: python3 lab/lay2.py run bin 24 2 "base $V" c/samba.1m:19:4096:2 c/dickens.1m:13:4096:5 c/mozilla.1m:16:16384:3 c/dickens.1m:19:16384:2 c/webster.1m:10:16384:8 c/samba.1m:12:131072:8 c/dickens.1m:19:131072:1 c/samba.1m:16:262144:2 c/tiny.bin:16:200:5
+          T="c/samba.1m:13:0:1 c/samba.1m:16:0:1 c/dickens.1m:17:0:1 c/dickens.1m:19:0:1 c/mozilla.1m:22:0:1 c/samba.1m:16:4096:1 c/samba.1m:19:4096:1"
+          echo "#### 64 bits, -DNO_PREFETCH"; CC=gcc CF="-O3 -DNO_PREFETCH" python3 lab/lay2.py build binnp 8 base:src/base cand:src/cand new:src/new; python3 lab/count.py binnp "base cand new" $T
+          echo "#### 32 bits, default flags"; CC=$PWD/lab/gcc32 CF="-O3" python3 lab/lay2.py build bin32 8 base:src/base cand:src/cand new:src/new; python3 lab/count.py bin32 "base cand new" $T
+          echo "#### 32 bits, -msse2"; CC=$PWD/lab/gcc32 CF="-O3 -msse2" python3 lab/lay2.py build bin32s 8 base:src/base cand:src/cand new:src/new; python3 lab/count.py bin32s "base cand new" $T
+      - name: one generated function
+        run: |
+          for d in binnp bin32 bin32s; do echo "== $d"; awk '/^ZSTD_btGetAllMatches_prefetch_noDict_3:/{p=1} p{print} /\.cfi_endproc/{if(p) exit}' $d/new/zstd_opt.s | grep -v "^\s*\.\(cfi\|loc\|file\)" | head -70; done
+      - name: timings
+        run: |
+          T="c/samba:13:0:1 c/samba:16:0:1 c/dickens:17:0:1 c/dickens:19:0:1 c/mozilla:22:0:1 c/samba.1m:16:4096:4 c/samba.1m:19:4096:2"
+          for d in binnp bin32 bin32s; do echo "== $d"; python3 lab/lay2.py run $d 8 2 "base cand new" $T; done
