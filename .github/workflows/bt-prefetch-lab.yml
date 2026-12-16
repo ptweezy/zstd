@@ -1,5 +1,5 @@
 name: bt-prefetch-lab
-# Throwaway benchmark on my own fork: inputs where the new code path could lose, averaged over random code layouts.
+# Throwaway benchmark on my own fork: one prefetching function or eight, averaged over random code layouts.
 on:
   push:
     branches: [ bt-prefetch-lab ]
@@ -12,13 +12,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-26.04,     cc: clang-22, cf: -O3, n: 1 }
-          - { os: ubuntu-26.04,     cc: clang-22, cf: -O3, n: 2 }
-          - { os: ubuntu-26.04,     cc: clang-22, cf: -O3, n: 3 }
           - { os: ubuntu-26.04,     cc: gcc-15,   cf: -O3, n: 1 }
           - { os: ubuntu-26.04,     cc: gcc-15,   cf: -O3, n: 2 }
+          - { os: ubuntu-26.04,     cc: clang-22, cf: -O3, n: 1 }
+          - { os: ubuntu-26.04,     cc: clang-22, cf: -O3, n: 2 }
           - { os: ubuntu-24.04,     cc: gcc-13,   cf: -O3, n: 1 }
-          - { os: ubuntu-24.04,     cc: clang-18, cf: -O3, n: 1 }
           - { os: ubuntu-26.04-arm, cc: gcc-15,   cf: -O3, n: 1 }
           - { os: ubuntu-26.04-arm, cc: clang-22, cf: -O3, n: 1 }
           - { os: windows-2025,     cc: cl,       cf: -O2, n: 1 }
@@ -42,27 +40,20 @@ jobs:
         run: |
           mkdir -p dl c && cd dl
           PY=$(command -v python3 || command -v python); echo "PY=$PY" >> $GITHUB_ENV
-          for f in dickens mozilla samba webster; do
+          for f in dickens mozilla samba webster nci xml sao x-ray; do
             curl -sSLf --retry 5 -o $f.zip https://raw.githubusercontent.com/MiloszKrajewski/SilesiaCorpus/master/$f.zip
             $PY -m zipfile -e $f.zip . && rm $f.zip
-            head -c 1048576 $f > ../c/$f.1m; head -c 262144 $f > ../c/$f.q; head -c 100000 $f > ../c/$f.t
+            head -c 8388608 $f > ../c/$f; head -c 1048576 $f > ../c/$f.1m; head -c 100000 $f > ../c/$f.t
           done
-          cd .. && cat c/dickens.t c/mozilla.t c/samba.t > c/tiny.bin && $PY lab/mkadv.py adv dl/samba && ls -l c adv
+          cd .. && cat c/dickens.t c/mozilla.t c/samba.t > c/tiny.bin && ls -l c
       - name: build
         run: |
           mkdir -p src bin
-          for v in base new n2; do
+          for v in base fin a1; do
             mkdir src/$v && cp -r lib src/$v/lib
             if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi
           done
-          $PY lab/lay2.py build bin 24 base:src/base new:src/new n2:src/n2
-      - name: cases where the instruction count stood out
+          $PY lab/lay2.py build bin 8 base:src/base fin:src/fin a1:src/a1
+      - name: one function or eight
         run: |
-          $PY lab/lay2.py run bin 24 2 "base new n2" c/samba.q:11:16384:16 c/samba.q:12:16384:12 c/samba.q:16:16384:4 c/mozilla.q:13:262144:12 c/mozilla.q:14:262144:10 c/mozilla.q:15:262144:8 c/dickens.q:19:131072:4
-      - name: small streams of unannounced size
-        run: |
-          export BENCH_STREAM=1
-          $PY lab/lay2.py run bin 8 2 "base new" c/tiny.bin:13:200:2 c/tiny.bin:16:200:2 c/tiny.bin:19:200:2 c/tiny.bin:22:1024:2 c/samba.q:13:4096:8 c/samba.q:16:4096:4 c/samba.q:19:4096:3 c/dickens.q:15:16384:6 c/dickens.q:17:16384:4 c/mozilla.q:22:16384:2 c/webster.1m:13:131072:3 c/webster.1m:16:131072:2 c/dickens.1m:19:131072:1
-      - name: hard inputs
-        run: |
-          $PY lab/lay2.py run bin 8 2 "base new" adv/zeros:13:0:4 adv/zeros:16:0:4 adv/zeros:19:0:4 adv/zeros:22:0:2 adv/longrep:13:0:4 adv/longrep:16:0:4 adv/longrep:19:0:3 adv/records:13:0:1 adv/records:16:0:1 adv/records:19:0:1 adv/twice:13:0:1 adv/twice:16:0:1 adv/twice:19:0:1 adv/random:13:0:1 adv/random:16:0:1 adv/random:19:0:1
+          $PY lab/lay2.py run bin 8 2 "base fin a1" c/samba:16:0:1 c/mozilla:16:0:1 c/webster:16:0:1 c/xml:16:0:1 c/nci:17:0:1 c/samba:19:0:1 c/mozilla:22:0:1 c/samba:16:300000:1 c/dickens:17:300000:1 c/dickens:19:300000:1 c/mozilla:22:300000:1
