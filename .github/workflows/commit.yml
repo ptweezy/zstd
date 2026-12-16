@@ -1,8 +1,7 @@
 name: facebook/zstd/commit
 on:
   push:
-    branches:
-    - dev
+    branches: [ bt-prefetch-ci ]
   pull_request:
     branches:
     - dev

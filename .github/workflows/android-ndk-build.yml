@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [ dev, release, actionsTest ]
   push:
-    branches: [ actionsTest, '*ndk*' ]
+    branches: [ bt-prefetch-ci ]
 
 permissions: read-all
 

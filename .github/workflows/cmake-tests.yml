@@ -8,6 +8,8 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  push:
+    branches: [ bt-prefetch-ci ]
   pull_request:
     branches: [ dev, release, actionsTest ]
 
