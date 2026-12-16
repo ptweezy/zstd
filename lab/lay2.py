@@ -32,7 +32,7 @@ def build(root,K,spec):
     for f in ('zstd_opt','zstd_lazy'):
         sh([CC,*CF,'-DNDEBUG',*defs.split(),*inc,'-S',base+'compress/'+f+'.c','-o',f'{d}/{f}.s']); asm[f]=open(f'{d}/{f}.s').read()
     unit=4 if platform.machine() in('arm64','aarch64') else 16; rng=int(os.environ.get('GAP','4096'))//unit   # bytes
-    pat=r'(\t\.cfi_endproc[^\n]*\n)' if MAC else r'(\t\.cfi_endproc\n(?:(?:\.L\w+:\n)*\t\.size\t[^\n]*\n)?)'   # gcc writes .size after .cfi_endproc, clang before
+    pat=r'(\t\.cfi_endproc[^\n]*\n|\nLFE\d+:\n)' if MAC else r'(\t\.cfi_endproc\n(?:(?:\.L\w+:\n)*\t\.size\t[^\n]*\n)?)'   # gcc writes .size after .cfi_endproc, clang before
     for k in range(K):
         rnd=random.Random(1000+k); o2=[]
         for f in asm:
