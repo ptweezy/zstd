@@ -1,0 +1,22 @@
+name: bt-prefetch-size
+# Throwaway check on my own fork: how many bytes the change adds to the library.
+on:
+  push:
+    branches: [ bt-prefetch-size ]
+permissions:
+  contents: read
+jobs:
+  size:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04,     ccs: "gcc-15 clang-22" }
+          - { os: ubuntu-26.04-arm, ccs: "gcc-15 clang-22" }
+          - { os: ubuntu-24.04,     ccs: "gcc-13 clang-18" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
+      - run: bash lab/size.sh "${{ matrix.ccs }}"
