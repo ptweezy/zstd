@@ -24,7 +24,7 @@ def build(root,K,spec):
     for f in ('zstd_opt','zstd_lazy'):
         sh([CC,*CF,'-DNDEBUG',*defs.split(),*inc,'-S',base+'compress/'+f+'.c','-o',f'{d}/{f}.s']); asm[f]=open(f'{d}/{f}.s').read()
     unit=4 if platform.machine() in('arm64','aarch64') else 16; rng=32 if unit==4 else 8
-    pat=r'(\t\.cfi_endproc[^\n]*\n)' if MAC else r'(\n\t\.size\t[^\n]*\n)'
+    pat=r'(\t\.cfi_endproc[^\n]*\n)' if MAC else r'(\t\.cfi_endproc\n(?:\.L\w+:\n)*\t\.size\t[^\n]*\n)'
     for k in range(K):
         rnd=random.Random(1000+k); o2=[]
         for f in asm:
@@ -60,5 +60,5 @@ else:
         for b in names[1:]:
             q=[y/x for x,y in zip(key(b0),key(b))]; g=100*(mb/st.mean(key(b))-1); se=100*((st.variance(key(b))+st.variance(key(b0)))/K)**.5/mb if K>1 else 0
             ex=''.join(f"  {nm} {100*(st.mean(X[b][i])/st.mean(X[b0][i])-1):+6.2f}%" for i,nm in ((1,'instr'),(2,'br-miss')) if st.mean(X[b0][i])>0)
-            print(f"      {b:7s} speed {g:+6.2f}% ±{se:.2f}{ex}{'' if out[b]==out[b0] else '   OUTPUT DIFFERS'}",flush=True)
+            print(f"      {b:7s} speed {g:+6.2f}% +-{se:.2f}{ex}{'' if out[b]==out[b0] else '   OUTPUT DIFFERS'}",flush=True)
     print('compressed output:', 'identical everywhere' if not bad else f'{bad} DIFFERENCES'); sys.exit(bad>0)
