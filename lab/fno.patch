@@ -15,7 +15,7 @@ diff -ruN base/lib/compress/zstd_lazy.c fno/lib/compress/zstd_lazy.c
  }
 diff -ruN base/lib/compress/zstd_opt.c fno/lib/compress/zstd_opt.c
 --- a/lib/compress/zstd_opt.c	2026-12-15 11:14:57
-+++ b/lib/compress/zstd_opt.c	2026-12-16 18:23:43
++++ b/lib/compress/zstd_opt.c	2026-12-16 18:24:03
 @@ -855,6 +855,20 @@
      return ZSTD_insertBtAndGetAllMatches(matches, ms, nextToUpdate3, ip, iHighLimit, dictMode, rep, ll0, lengthToBeat, mls);
  }
@@ -64,7 +64,7 @@ diff -ruN base/lib/compress/zstd_opt.c fno/lib/compress/zstd_opt.c
      }
  
 -static ZSTD_getAllMatchesFn
-+static FORCE_NOINLINE ZSTD_getAllMatchesFn
++FORCE_NOINLINE ZSTD_getAllMatchesFn
  ZSTD_selectBtGetAllMatches(ZSTD_MatchState_t const* ms, ZSTD_dictMode_e const dictMode)
  {
 -    ZSTD_getAllMatchesFn const getAllMatchesFns[3][4] = {
