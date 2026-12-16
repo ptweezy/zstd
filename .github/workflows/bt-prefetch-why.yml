@@ -1,46 +1,40 @@
 name: bt-prefetch-why
-# Throwaway check on my own fork: which function loses time at level 13 with gcc 15 on Arm ?
+# Throwaway check on my own fork: hardware counters for the odd row (level 13, 256 KB, gcc on Arm).
 on:
   push:
     branches: [ bt-prefetch-why ]
 permissions:
   contents: read
 jobs:
-  profile:
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 40
+  counters:
+    name: ${{ matrix.os }} / ${{ matrix.cc }} #${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04-arm, cc: gcc-15, n: 1 }
+          - { os: ubuntu-26.04-arm, cc: gcc-15, n: 2 }
+          - { os: ubuntu-24.04-arm, cc: gcc-13, n: 1 }
+          - { os: ubuntu-24.04-arm, cc: gcc-14, n: 1 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     env:
-      CC: gcc-15
+      CC: ${{ matrix.cc }}
       CF: -O3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
       - name: corpus and build
         run: |
-          lscpu | grep "Model name"; $CC --version | head -1; uname -r
+          lscpu | grep "Model name"; $CC --version | head -1; sudo sysctl -w kernel.perf_event_paranoid=-1
           mkdir -p dl c && cd dl
-          for f in mozilla samba; do
+          for f in dickens mozilla samba; do
             curl -sSLf --retry 5 -o $f.zip https://raw.githubusercontent.com/MiloszKrajewski/SilesiaCorpus/master/$f.zip
             python3 -m zipfile -e $f.zip . && rm $f.zip
-            head -c 262144 $f > ../c/$f.q; tail -c +3000001 $f | head -c 262144 > ../c/$f.r
+            head -c 262144 $f > ../c/$f.q; tail -c +3000001 $f | head -c 262144 > ../c/$f.r; tail -c +5000001 $f | head -c 1048576 > ../c/$f.m
           done
-          cd ..; mkdir -p src; for v in base fin a1 pad; do mkdir src/$v && cp -r lib src/$v/lib; if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi; done
-          python3 lab/lay2.py build bin 4 base:src/base fin:src/fin a1:src/a1 pad:src/pad
-      - name: timings
-        run: python3 lab/lay2.py run bin 4 3 "base fin a1 pad" c/mozilla.r:13:262144:12 c/mozilla.q:13:262144:12
-      - name: profile
-        run: |
-          sudo apt-get update > /dev/null; sudo apt-get install -y linux-tools-common linux-tools-$(uname -r) > /dev/null 2>&1 || sudo apt-get install -y linux-perf > /dev/null 2>&1 || sudo apt-get install -y linux-tools-generic > /dev/null 2>&1 || true
-          P=$(command -v perf || ls /usr/lib/linux-tools/*/perf | head -1); $P --version; sudo sysctl -w kernel.perf_event_paranoid=-1 > /dev/null
-          $P stat -e cycles,instructions,branch-misses ./bin/base/x0 13 262144 5 c/mozilla.r 2>&1 | tail -8
-          for k in 0 1 2; do for v in base fin a1; do
-            $P record -e cpu-clock -F 10000 -o $v.data ./bin/$v/x$k 13 262144 300 c/mozilla.r > /dev/null 2>&1
-            echo "== layout $k, $v: $($P report -i $v.data --stdio --sort symbol 2>/dev/null | grep -E "^ +[0-9]" | head -8 | awk '{printf "%s %s | ", $1, $4}') samples $($P report -i $v.data --stdio 2>/dev/null | grep -i "event count" )"
-            $P report -i $v.data --stdio --sort symbol -n 2>/dev/null | grep -E "^ +[0-9]" | head -6
-          done; done
-      - name: hot instructions of the parser
-        run: |
-          P=$(command -v perf || ls /usr/lib/linux-tools/*/perf | head -1)
-          for v in base fin; do echo "######## annotate $v"; $P annotate -i $v.data --stdio -s ZSTD_compressBlock_opt0 2>/dev/null | grep -E "^ +[0-9]+\.[0-9]+" | sort -rn | head -60; done
-      - name: machine code of the parser
-        run: |
-          for v in base fin a1; do echo "######## asm $v"; awk '/^ZSTD_compressBlock_opt0:/{p=1} p{print} /\.cfi_endproc/{if(p) exit}' bin/$v/zstd_opt.s | grep -v "^\s*\.\(cfi\|loc\|file\)"; done
+          cd ..; mkdir -p src; for v in base pad fin a1; do mkdir src/$v && cp -r lib src/$v/lib; if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi; done
+          python3 lab/lay2.py build bin 16 base:src/base pad:src/pad fin:src/fin a1:src/a1
+      - name: one 256 KB input, repeated
+        run: python3 lab/lay2.py run bin 16 2 "base pad fin a1" c/mozilla.r:13:262144:6 c/mozilla.q:13:262144:6 c/samba.q:13:262144:6 c/dickens.q:13:262144:4
+      - name: several 256 KB inputs in a row
+        run: python3 lab/lay2.py run bin 16 2 "base pad fin a1" c/mozilla.m:13:262144:3 c/samba.m:13:262144:3 c/dickens.m:13:262144:2 c/mozilla.m:16:262144:2 c/samba.m:19:262144:1
