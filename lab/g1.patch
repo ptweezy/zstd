@@ -1,4 +1,4 @@
-diff -ruN base/lib/compress/zstd_lazy.c f3/lib/compress/zstd_lazy.c
+diff -ruN base/lib/compress/zstd_lazy.c g1/lib/compress/zstd_lazy.c
 --- a/lib/compress/zstd_lazy.c	2026-12-15 11:14:57
 +++ b/lib/compress/zstd_lazy.c	2026-12-16 15:25:44
 @@ -400,6 +400,9 @@
@@ -11,9 +11,9 @@ diff -ruN base/lib/compress/zstd_lazy.c f3/lib/compress/zstd_lazy.c
      ZSTD_updateDUBT(ms, ip, iLimit, mls);
      return ZSTD_DUBT_findBestMatch(ms, ip, iLimit, offBasePtr, mls, dictMode);
  }
-diff -ruN base/lib/compress/zstd_opt.c f3/lib/compress/zstd_opt.c
+diff -ruN base/lib/compress/zstd_opt.c g1/lib/compress/zstd_opt.c
 --- a/lib/compress/zstd_opt.c	2026-12-15 11:14:57
-+++ b/lib/compress/zstd_opt.c	2026-12-16 15:53:33
++++ b/lib/compress/zstd_opt.c	2026-12-16 16:12:25
 @@ -855,6 +855,19 @@
      return ZSTD_insertBtAndGetAllMatches(matches, ms, nextToUpdate3, ip, iHighLimit, dictMode, rep, ll0, lengthToBeat, mls);
  }
@@ -25,10 +25,10 @@ diff -ruN base/lib/compress/zstd_opt.c f3/lib/compress/zstd_opt.c
 +ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
 +void ZSTD_btPrefetch(const ZSTD_MatchState_t* ms, const BYTE* const ip, const BYTE* const iHighLimit, U32 const mls)
 +{
-+    const BYTE* p = ms->window.base + ms->nextToUpdate + 8;
-+    const BYTE* const last = MIN(MIN(ip + 8, p + 63), iHighLimit - 8);
-+    for (; p <= last; p++)
-+        PREFETCH_L1(ms->hashTable + ZSTD_hashPtr(p, ms->cParams.hashLog, mls));
++    const BYTE* p = MAX(ms->window.base + ms->nextToUpdate, ip - 255);
++    if (iHighLimit - ip < 16) return;
++    for (; p <= ip; p++)
++        PREFETCH_L1(ms->hashTable + ZSTD_hashPtr(p+8, ms->cParams.hashLog, mls));
 +}
 +
  #define ZSTD_BT_GET_ALL_MATCHES_FN(dictMode, mls) ZSTD_btGetAllMatches_##dictMode##_##mls

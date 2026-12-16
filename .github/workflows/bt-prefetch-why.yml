@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 60
     env:
       CC: ${{ matrix.cc }}
-      V: pad cand f3
+      V: pad cand g1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
       - name: machine
