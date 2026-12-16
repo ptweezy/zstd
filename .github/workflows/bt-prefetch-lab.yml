@@ -1,0 +1,69 @@
+name: bt-prefetch-lab
+# Throwaway benchmark on my own fork: prototypes for the tree match finders, averaged over several code layouts.
+on:
+  push:
+    branches: [ bt-prefetch-lab ]
+permissions:
+  contents: read
+jobs:
+  lab:
+    name: ${{ matrix.os }} / ${{ matrix.cc }} #${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04,     cc: gcc-15,   n: 1 }
+          - { os: ubuntu-26.04,     cc: gcc-15,   n: 2 }
+          - { os: ubuntu-26.04,     cc: clang-22, n: 1 }
+          - { os: ubuntu-26.04,     cc: clang-22, n: 2 }
+          - { os: ubuntu-24.04,     cc: gcc-13,   n: 1 }
+          - { os: ubuntu-24.04,     cc: clang-18, n: 1 }
+          - { os: ubuntu-22.04,     cc: gcc-11,   n: 1 }
+          - { os: ubuntu-26.04-arm, cc: gcc-15,   n: 1 }
+          - { os: ubuntu-26.04-arm, cc: clang-22, n: 1 }
+          - { os: ubuntu-24.04-arm, cc: gcc-13,   n: 1 }
+          - { os: macos-15-intel,   cc: clang,    n: 1 }
+          - { os: windows-2025,     cc: cl,       n: 1 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        if: matrix.cc == 'cl'
+      - name: machine
+        run: |
+          (lscpu || sysctl machdep.cpu.brand_string hw.l2cachesize hw.l3cachesize || powershell -c "(Get-CimInstance Win32_Processor).Name") 2>/dev/null || true
+          $CC --version 2>/dev/null | head -1 || true
+      - name: corpus
+        run: |
+          mkdir -p dl c && cd dl
+          PY=$(command -v python3 || command -v python)
+          for f in dickens mozilla samba webster nci; do
+            curl -sSLf --retry 5 -o $f.zip https://raw.githubusercontent.com/MiloszKrajewski/SilesiaCorpus/master/$f.zip
+            $PY -m zipfile -e $f.zip . && rm $f.zip
+            head -c 8388608 $f > ../c/$f; head -c 1048576 $f > ../c/$f.1m; head -c 100000 $f > ../c/$f.t
+          done
+          cd .. && cat c/dickens.t c/mozilla.t c/samba.t > c/tiny.bin && ls -l c
+      - name: build
+        run: |
+          PY=$(command -v python3 || command -v python)
+          mkdir -p src bin
+          for v in base cand w ordb loop cordb wordb; do
+            mkdir src/$v && cp -r lib src/$v/lib
+            if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi
+          done
+          K=6; if [ $CC = cl ]; then K=1; fi; echo "K=$K" >> $GITHUB_ENV
+          $PY lab/lay2.py build bin $K base:src/base cand:src/cand w:src/w loop:src/loop ordb:src/ordb cordb:src/cordb wordb:src/wordb
+      - name: small inputs
+        run: |
+          PY=$(command -v python3 || command -v python); R=2; if [ $CC = cl ]; then R=9; fi
+          $PY lab/lay2.py run bin $K $R "base cand w loop ordb cordb wordb" c/samba.1m:19:4096:2 c/dickens.1m:13:4096:5 c/mozilla.1m:16:16384:3 c/dickens.1m:19:131072:1 c/tiny.bin:16:200:5
+      - name: large inputs
+        run: |
+          PY=$(command -v python3 || command -v python); R=2; if [ $CC = cl ]; then R=7; fi
+          $PY lab/lay2.py run bin $K $R "base cand w loop ordb cordb wordb" c/dickens:13:0:1 c/webster:16:0:1 c/samba:19:0:1 c/nci:19:0:1
