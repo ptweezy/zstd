@@ -9,11 +9,6 @@ def sh(a):
     r=subprocess.run(a,capture_output=True,text=True)
     if r.returncode: sys.exit(' '.join(a)+'\n'+r.stderr[-3000:])
     return r.stdout
-def build_msvc(root,spec):
-    name,src,defs=(spec.split(':')+[''])[:3]; d=f'{root}/{name}'; os.makedirs(d,exist_ok=True); base=f'{src}/lib/'
-    fs=[base+sub+'/'+f for sub in ('common','compress','decompress') for f in sorted(os.listdir(base+sub)) if f.endswith('.c')]
-    sh(['cl','/nologo','/O2','/DNDEBUG','/DZSTD_DISABLE_ASM',*[x.replace('-D','/D') for x in defs.split()],'/I'+src+'/lib',f'/Fo{d}/',f'/Fe{d}/x0.exe',HERE+'/bench2.c',*fs])
-    return name
 def build(root,K,spec):
     name,src,defs=(spec.split(':')+[''])[:3]; d=f'{root}/{name}'; os.makedirs(d,exist_ok=True); base=f'{src}/lib/'; inc=['-I'+src+'/lib']; objs=[]
     for sub in ('common','compress','decompress'):
@@ -41,8 +36,8 @@ def once(exe,f,l,c,p):
     v=subprocess.run([exe,l,c,p,f],capture_output=True,text=True,check=True).stdout.split(); return [int(x) for x in v[:4]],(v[4],v[5])
 if sys.argv[1]=='build':
     root,K,specs=sys.argv[2],int(sys.argv[3]),sys.argv[4:]
-    with cf.ThreadPoolExecutor(os.cpu_count()) as ex: names=list(ex.map(lambda s:build_msvc(root,s) if CC=='cl' else build(root,K,s),specs))
-    if CC!='cl': b=size(root,names[0]); print('code size, zstd_opt.o + zstd_lazy.o:',b,' '.join(f'{n}:{size(root,n)-b:+d}' for n in names[1:]),flush=True)
+    with cf.ThreadPoolExecutor(os.cpu_count()) as ex: names=list(ex.map(lambda s:build(root,K,s),specs))
+    b=size(root,names[0]); print('code size, zstd_opt.o + zstd_lazy.o:',b,' '.join(f'{n}:{size(root,n)-b:+d}' for n in names[1:]),flush=True)
 else:
     root,K,R,names=sys.argv[2],int(sys.argv[3]),int(sys.argv[4]),sys.argv[5].split(); bad=0
     for spec in sys.argv[6:]:

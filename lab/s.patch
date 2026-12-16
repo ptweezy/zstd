@@ -1,4 +1,4 @@
-
+diff -ruN base/lib/compress/zstd_lazy.c s/lib/compress/zstd_lazy.c
 --- a/lib/compress/zstd_lazy.c	2026-12-15 11:14:57
 +++ b/lib/compress/zstd_lazy.c	2026-12-16 13:35:36
 @@ -271,6 +271,16 @@
@@ -18,7 +18,7 @@
  
      /* reach end of unsorted candidates list */
      while ( (matchIndex > unsortLimit)
-
+diff -ruN base/lib/compress/zstd_opt.c s/lib/compress/zstd_opt.c
 --- a/lib/compress/zstd_opt.c	2026-12-15 11:14:57
 +++ b/lib/compress/zstd_opt.c	2026-12-16 14:34:56
 @@ -855,7 +855,43 @@
