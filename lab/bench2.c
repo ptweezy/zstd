@@ -45,8 +45,18 @@ static void sample(u64 v[4])
     { struct rusage_info_v4 r; if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, (rusage_info_t*)&r) == 0) { v[1] = r.ri_cycles; v[2] = r.ri_instructions; } }
 #endif
 }
+/* streaming, without announcing the input size : zstd then uses its largest tables */
+static size_t compressUnknownSize(ZSTD_CCtx* cctx, void* dst, size_t cap, const void* src, size_t len)
+{
+    ZSTD_inBuffer in = { src, len, 0 }; ZSTD_outBuffer out = { dst, cap, 0 }; size_t r;
+    ZSTD_CCtx_reset(cctx, ZSTD_reset_session_only);
+    r = ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_continue); if (ZSTD_isError(r) || in.pos != len) return (size_t)-1;
+    r = ZSTD_compressStream2(cctx, &out, &in, ZSTD_e_end); if (r != 0) return (size_t)-1;
+    return out.pos;
+}
 int main(int argc, char** argv)
 {
+    int const stream = getenv("BENCH_STREAM") != NULL;
     int const level = atoi(argv[1]), passes = atoi(argv[3]);
     size_t const chunk = (size_t)atol(argv[2]);
     FILE* const in = fopen(argv[4], "rb");
@@ -65,7 +75,7 @@ int main(int argc, char** argv)
         cs = 0; sample(a);
         for (p = 0; p < n; p += step) {
             size_t const len = n - p < step ? n - p : step;
-            size_t const c = ZSTD_compress2(cctx, dst, cap, src + p, len);
+            size_t const c = stream ? compressUnknownSize(cctx, dst, cap, src + p, len) : ZSTD_compress2(cctx, dst, cap, src + p, len);
             if (ZSTD_isError(c)) return 2;
             cs += c; if (r == 0) hash = hash * 31 + XXH64(dst, c, 0);
         }

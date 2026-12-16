@@ -29,7 +29,7 @@ jobs:
             head -c 262144 $f > ../c/$f.q; head -c 100000 $f > ../c/$f.t
           done
           cd .. && cat c/dickens.t c/mozilla.t c/samba.t > c/tiny.bin
-          mkdir -p src; for v in base f1 f1s f2; do mkdir src/$v && cp -r lib src/$v/lib; if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi; done
+          mkdir -p src; for v in base cand new; do mkdir src/$v && cp -r lib src/$v/lib; if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi; done
       - name: proof
         run: |
           CCS=$(ls /usr/bin/ | grep -E "^(gcc|clang)-[0-9]+$" | sort -V | tr '\n' ' ')
@@ -39,4 +39,4 @@ jobs:
           bash lab/proof.sh "$(ls /usr/bin/ | grep -E "^gcc-[0-9]+$" | sort -V | tail -1) $(ls /usr/bin/ | grep -E "^clang-[0-9]+$" | sort -V | tail -1)" "-O2"
       - name: one generated function
         run: |
-          for d in bin-*-O3; do echo "== $d"; awk '/^ZSTD_btGetAllMatches_prefetch_noDict_3:/{p=1} p{print} /\.cfi_endproc/{if(p) exit}' $d/f2/zstd_opt.s | grep -v "^\s*\.\(cfi\|loc\|file\)" | head -90; done
+          for d in bin-*-O3; do echo "== $d"; awk '/^ZSTD_btGetAllMatches_prefetch_noDict_3:/{p=1} p{print} /\.cfi_endproc/{if(p) exit}' $d/new/zstd_opt.s | grep -v "^\s*\.\(cfi\|loc\|file\)" | head -90; done
