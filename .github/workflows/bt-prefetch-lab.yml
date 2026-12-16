@@ -1,5 +1,5 @@
 name: bt-prefetch-lab
-# Throwaway benchmark on my own fork: one prefetching function or eight, averaged over random code layouts.
+# Throwaway benchmark on my own fork: two ways to write the prefetch, averaged over random code layouts.
 on:
   push:
     branches: [ bt-prefetch-lab ]
@@ -49,11 +49,15 @@ jobs:
       - name: build
         run: |
           mkdir -p src bin
-          for v in base fin a1; do
+          for v in base fin d1; do
             mkdir src/$v && cp -r lib src/$v/lib
             if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi
           done
-          $PY lab/lay2.py build bin 8 base:src/base fin:src/fin a1:src/a1
-      - name: one function or eight
+          $PY lab/lay2.py build bin 8 base:src/base fin:src/fin d1:src/d1
+      - name: large and mid-size inputs
         run: |
-          $PY lab/lay2.py run bin 8 2 "base fin a1" c/samba:16:0:1 c/mozilla:16:0:1 c/webster:16:0:1 c/xml:16:0:1 c/nci:17:0:1 c/samba:19:0:1 c/mozilla:22:0:1 c/samba:16:300000:1 c/dickens:17:300000:1 c/dickens:19:300000:1 c/mozilla:22:300000:1
+          $PY lab/lay2.py run bin 8 2 "base fin d1" c/samba:16:0:1 c/mozilla:16:0:1 c/webster:16:0:1 c/dickens:17:0:1 c/samba:19:0:1 c/mozilla:22:0:1 c/samba.1m:16:300000:1 c/dickens.1m:17:300000:1 c/dickens.1m:19:300000:1 c/mozilla.1m:22:300000:1
+      - name: small streams of unannounced size
+        run: |
+          export BENCH_STREAM=1
+          $PY lab/lay2.py run bin 8 3 "base fin d1" c/tiny.bin:16:200:2 c/tiny.bin:17:200:2 c/tiny.bin:19:200:2 c/tiny.bin:16:1000:2 c/tiny.bin:19:1000:2 c/samba.1m:16:4096:1 c/samba.1m:19:4096:1
