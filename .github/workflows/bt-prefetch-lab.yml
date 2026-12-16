@@ -1,5 +1,5 @@
 name: bt-prefetch-lab
-# Throwaway benchmark on my own fork: prototypes for the tree match finders, averaged over several code layouts.
+# Throwaway benchmark on my own fork: the final version against the base, averaged over random code layouts.
 on:
   push:
     branches: [ bt-prefetch-lab ]
@@ -23,17 +23,17 @@ jobs:
           - { os: ubuntu-26.04-arm, cc: gcc-15,   cf: -O3, n: 1 }
           - { os: ubuntu-26.04-arm, cc: clang-22, cf: -O3, n: 1 }
           - { os: ubuntu-24.04-arm, cc: gcc-13,   cf: -O3, n: 1 }
+          - { os: ubuntu-24.04-arm, cc: clang-18, cf: -O3, n: 1 }
           - { os: windows-2025,     cc: cl,       cf: -O2, n: 1 }
           - { os: windows-2025,     cc: cl,       cf: -O2, n: 2 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 150
+    timeout-minutes: 170
     defaults:
       run:
         shell: bash
     env:
       CC: ${{ matrix.cc }}
       CF: ${{ matrix.cf }}
-      NAMES: base cand ws s
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
@@ -46,35 +46,26 @@ jobs:
         run: |
           mkdir -p dl c && cd dl
           PY=$(command -v python3 || command -v python); echo "PY=$PY" >> $GITHUB_ENV
-          for f in dickens mozilla samba webster nci; do
+          for f in dickens mozilla samba webster nci xml sao x-ray; do
             curl -sSLf --retry 5 -o $f.zip https://raw.githubusercontent.com/MiloszKrajewski/SilesiaCorpus/master/$f.zip
             $PY -m zipfile -e $f.zip . && rm $f.zip
-            head -c 8388608 $f > ../c/$f; head -c 1048576 $f > ../c/$f.1m; head -c 262144 $f > ../c/$f.q; head -c 100000 $f > ../c/$f.t
+            head -c 8388608 $f > ../c/$f; head -c 1048576 $f > ../c/$f.1m; head -c 100000 $f > ../c/$f.t
           done
           cd .. && cat c/dickens.t c/mozilla.t c/samba.t > c/tiny.bin && ls -l c
       - name: build
         run: |
           mkdir -p src bin
-          for v in base cand ws s; do
+          for v in base cand new; do
             mkdir src/$v && cp -r lib src/$v/lib
             if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi
           done
-          $PY lab/lay2.py build bin 8 base:src/base cand:src/cand "ws:src/ws:-DPF_HLOG=20" "s:src/s:-DPF_CAP=63 -DPF_HLOG=20"
-      - name: same code
-        if: matrix.cc != 'cl'
+          $PY lab/lay2.py build bin 8 base:src/base cand:src/cand new:src/new
+      - name: mid-size inputs
         run: |
-          for v in cand ws s; do for f in zstd_opt zstd_lazy; do echo "== $v $f"; $PY lab/samecode.py bin/base/$f.s bin/$v/$f.s; done; done
-      - name: exact instruction counts
-        if: matrix.cc != 'cl'
-        run: |
-          sudo apt-get install -y valgrind > /dev/null 2>&1 || (sudo apt-get update > /dev/null && sudo apt-get install -y valgrind > /dev/null)
-          $PY lab/count.py bin "$NAMES" c/tiny.bin:16:200:1 c/samba.q:13:4096:1 c/dickens.q:16:4096:1 c/samba.q:19:4096:1 c/mozilla.q:22:4096:1 c/webster.q:10:16384:1 c/mozilla.q:13:16384:1 c/samba.q:17:16384:1 c/dickens.q:19:16384:1 c/samba.q:12:131072:1 c/webster.q:15:131072:1 c/dickens.q:19:131072:1 c/samba.q:13:262144:1 c/mozilla.q:16:262144:1 c/dickens.q:19:262144:1 c/nci.q:22:262144:1 c/samba.q:5:16384:1 c/samba.q:6:16384:1 c/samba.q:8:16384:1 c/samba.q:7:262144:1 c/samba.q:9:262144:1
-      - name: small inputs
-        run: |
-          $PY lab/lay2.py run bin 8 2 "$NAMES" c/samba.1m:19:4096:2 c/dickens.1m:13:4096:5 c/webster.1m:10:16384:8 c/samba.1m:7:16384:20 c/samba.1m:16:262144:2
-      - name: medium inputs
-        run: |
-          $PY lab/lay2.py run bin 8 2 "$NAMES" c/samba:16:300000:1 c/dickens:19:300000:1 c/samba:16:1048576:1 c/dickens:19:1048576:1 c/mozilla:22:1048576:1
+          $PY lab/lay2.py run bin 8 2 "base cand new" c/samba:13:300000:2 c/mozilla:14:300000:2 c/samba:16:300000:1 c/dickens:17:300000:1 c/dickens:19:300000:1 c/mozilla:22:300000:1 c/dickens:15:1048576:1 c/samba:16:1048576:1 c/dickens:19:1048576:1 c/mozilla:22:1048576:1
       - name: large inputs
         run: |
-          $PY lab/lay2.py run bin 8 2 "$NAMES" c/dickens:13:0:1 c/webster:16:0:1 c/nci:17:0:1 c/samba:19:0:1 c/mozilla:22:0:1
+          $PY lab/lay2.py run bin 8 2 "base new" c/dickens:13:0:2 c/samba:14:0:2 c/mozilla:15:0:2 c/webster:16:0:1 c/samba:16:0:1 c/xml:16:0:1 c/nci:17:0:1 c/sao:18:0:1 c/samba:19:0:1 c/x-ray:19:0:1 c/nci:19:0:1 c/mozilla:22:0:1 c/nci:22:0:1
+      - name: small inputs
+        run: |
+          $PY lab/lay2.py run bin 8 2 "base new" c/tiny.bin:16:200:4 c/samba.1m:19:4096:2 c/dickens.1m:13:4096:5 c/mozilla.1m:16:16384:3 c/webster.1m:10:16384:8 c/samba.1m:12:131072:8 c/dickens.1m:19:131072:1 c/samba.1m:16:262144:2

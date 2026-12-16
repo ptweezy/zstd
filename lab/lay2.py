@@ -31,12 +31,13 @@ def build(root,K,spec):
     sh([CC,*CF,*inc,'-c',HERE+'/bench2.c','-o',d+'/bench.o']); asm={}
     for f in ('zstd_opt','zstd_lazy'):
         sh([CC,*CF,'-DNDEBUG',*defs.split(),*inc,'-S',base+'compress/'+f+'.c','-o',f'{d}/{f}.s']); asm[f]=open(f'{d}/{f}.s').read()
-    unit=4 if platform.machine() in('arm64','aarch64') else 16; rng=32 if unit==4 else 8
-    pat=r'(\t\.cfi_endproc[^\n]*\n)' if MAC else r'(\t\.cfi_endproc\n(?:\.L\w+:\n)*\t\.size\t[^\n]*\n)'
+    unit=4 if platform.machine() in('arm64','aarch64') else 16; rng=int(os.environ.get('GAP','4096'))//unit   # bytes
+    pat=r'(\t\.cfi_endproc[^\n]*\n)' if MAC else r'(\t\.cfi_endproc\n(?:(?:\.L\w+:\n)*\t\.size\t[^\n]*\n)?)'   # gcc writes .size after .cfi_endproc, clang before
     for k in range(K):
         rnd=random.Random(1000+k); o2=[]
         for f in asm:
-            t=re.sub(pat,lambda m:m.group(1)+(f'\t.space\t{unit*rnd.randrange(rng)}\n' if k else ''),asm[f])
+            t,n=re.subn(pat,lambda m:m.group(1)+(f'\t.space\t{unit*rnd.randrange(rng)}\n' if k else ''),asm[f])
+            if n<20: sys.exit(f'{name}/{f}: only {n} places for random gaps')
             p=f'{d}/{f}.{k}.s'; open(p,'w').write(t); sh([CC,'-c',p,'-o',p[:-2]+'.o']); o2.append(p[:-2]+'.o'); os.remove(p)
         sh([CC,*CF,d+'/bench.o',*objs,*o2,'-o',f'{d}/x{k}'])
     return name
