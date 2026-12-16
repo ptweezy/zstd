@@ -1,5 +1,5 @@
 name: bt-prefetch-lab
-# Throwaway benchmark on my own fork: two ways to write the prefetch, averaged over random code layouts.
+# Throwaway benchmark on my own fork: prefetch from 4 MB or from 2 MB tables on, averaged over random code layouts.
 on:
   push:
     branches: [ bt-prefetch-lab ]
@@ -12,14 +12,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-26.04,     cc: gcc-15,   cf: -O3, n: 1 }
-          - { os: ubuntu-26.04,     cc: gcc-15,   cf: -O3, n: 2 }
-          - { os: ubuntu-26.04,     cc: clang-22, cf: -O3, n: 1 }
-          - { os: ubuntu-26.04,     cc: clang-22, cf: -O3, n: 2 }
-          - { os: ubuntu-24.04,     cc: gcc-13,   cf: -O3, n: 1 }
-          - { os: ubuntu-26.04-arm, cc: gcc-15,   cf: -O3, n: 1 }
+          - { os: ubuntu-26.04, cc: gcc-15, cf: -O3, n: 1 }
+          - { os: ubuntu-26.04, cc: gcc-15, cf: -O3, n: 2 }
+          - { os: ubuntu-26.04, cc: gcc-15, cf: -O3, n: 3 }
+          - { os: ubuntu-26.04, cc: clang-22, cf: -O3, n: 1 }
+          - { os: ubuntu-26.04, cc: clang-22, cf: -O3, n: 2 }
+          - { os: ubuntu-26.04, cc: clang-22, cf: -O3, n: 3 }
+          - { os: ubuntu-24.04, cc: gcc-13, cf: -O3, n: 1 }
+          - { os: ubuntu-24.04, cc: gcc-13, cf: -O3, n: 2 }
+          - { os: ubuntu-24.04, cc: clang-18, cf: -O3, n: 1 }
+          - { os: ubuntu-26.04-arm, cc: gcc-15, cf: -O3, n: 1 }
           - { os: ubuntu-26.04-arm, cc: clang-22, cf: -O3, n: 1 }
-          - { os: windows-2025,     cc: cl,       cf: -O2, n: 1 }
+          - { os: ubuntu-26.04-arm, cc: clang-22, cf: -O3, n: 2 }
+          - { os: windows-2025, cc: cl, cf: -O2, n: 1 }
+          - { os: macos-15-intel, cc: clang, cf: -O3, n: 1 }
+          - { os: macos-15-intel, cc: clang, cf: -O3, n: 2 }
+          - { os: macos-15, cc: clang, cf: -O3, n: 1 }
+          - { os: macos-15, cc: clang, cf: -O3, n: 2 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 170
     defaults:
@@ -34,30 +43,27 @@ jobs:
         if: matrix.cc == 'cl'
       - name: machine
         run: |
-          (lscpu || powershell -c "(Get-CimInstance Win32_Processor).Name") 2>/dev/null || true
+          (lscpu || sysctl -n machdep.cpu.brand_string hw.l2cachesize hw.perflevel0.l2cachesize hw.l3cachesize || powershell -c "(Get-CimInstance Win32_Processor).Name") 2>/dev/null || true
           $CC --version 2>/dev/null | head -1 || true
       - name: corpus
         run: |
           mkdir -p dl c && cd dl
           PY=$(command -v python3 || command -v python); echo "PY=$PY" >> $GITHUB_ENV
-          for f in dickens mozilla samba webster nci xml sao x-ray; do
+          for f in dickens mozilla samba webster nci xml sao x-ray ooffice osdb reymont mr; do
             curl -sSLf --retry 5 -o $f.zip https://raw.githubusercontent.com/MiloszKrajewski/SilesiaCorpus/master/$f.zip
             $PY -m zipfile -e $f.zip . && rm $f.zip
-            head -c 8388608 $f > ../c/$f; head -c 1048576 $f > ../c/$f.1m; head -c 100000 $f > ../c/$f.t
+            $PY -c "import sys; d=open(sys.argv[1],'rb').read(); m=d[3000000:3524288]; open(sys.argv[2],'wb').write(m if len(m)==524288 else d[:524288])" $f ../c/$f
           done
-          cd .. && cat c/dickens.t c/mozilla.t c/samba.t > c/tiny.bin && ls -l c
+          cd .. && ls -l c
       - name: build
         run: |
           mkdir -p src bin
-          for v in base fin d1; do
+          for v in base fin n18; do
             mkdir src/$v && cp -r lib src/$v/lib
             if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi
           done
-          $PY lab/lay2.py build bin 8 base:src/base fin:src/fin d1:src/d1
-      - name: large and mid-size inputs
+          $PY lab/lay2.py build bin 8 base:src/base fin:src/fin n18:src/n18
+      - name: 128-256 KB inputs
         run: |
-          $PY lab/lay2.py run bin 8 2 "base fin d1" c/samba:16:0:1 c/mozilla:16:0:1 c/webster:16:0:1 c/dickens:17:0:1 c/samba:19:0:1 c/mozilla:22:0:1 c/samba.1m:16:300000:1 c/dickens.1m:17:300000:1 c/dickens.1m:19:300000:1 c/mozilla.1m:22:300000:1
-      - name: small streams of unannounced size
-        run: |
-          export BENCH_STREAM=1
-          $PY lab/lay2.py run bin 8 3 "base fin d1" c/tiny.bin:16:200:2 c/tiny.bin:17:200:2 c/tiny.bin:19:200:2 c/tiny.bin:16:1000:2 c/tiny.bin:19:1000:2 c/samba.1m:16:4096:1 c/samba.1m:19:4096:1
+          for s in 262144 150000; do A=""; for l in 13 14 16 17 19 22; do for f in dickens mozilla samba webster nci xml sao x-ray ooffice osdb reymont mr; do p=3; [ $l -ge 16 ] && p=2; [ $l -ge 19 ] && p=1; A="$A c/$f:$l:$s:$p"; done; done
+          echo "## size $s"; $PY lab/lay2.py run bin 8 2 "base fin n18" $A; done

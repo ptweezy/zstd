@@ -1,4 +1,4 @@
-diff -ruN base/lib/compress/zstd_lazy.c d1/lib/compress/zstd_lazy.c
+diff -ruN base/lib/compress/zstd_lazy.c n18/lib/compress/zstd_lazy.c
 --- a/lib/compress/zstd_lazy.c	2026-12-15 11:14:57
 +++ b/lib/compress/zstd_lazy.c	2026-12-16 17:31:44
 @@ -400,6 +400,11 @@
@@ -13,10 +13,10 @@ diff -ruN base/lib/compress/zstd_lazy.c d1/lib/compress/zstd_lazy.c
      ZSTD_updateDUBT(ms, ip, iLimit, mls);
      return ZSTD_DUBT_findBestMatch(ms, ip, iLimit, offBasePtr, mls, dictMode);
  }
-diff -ruN base/lib/compress/zstd_opt.c d1/lib/compress/zstd_opt.c
+diff -ruN base/lib/compress/zstd_opt.c n18/lib/compress/zstd_opt.c
 --- a/lib/compress/zstd_opt.c	2026-12-15 11:14:57
-+++ b/lib/compress/zstd_opt.c	2026-12-16 18:06:28
-@@ -855,6 +855,23 @@
++++ b/lib/compress/zstd_opt.c	2026-12-16 18:23:43
+@@ -855,6 +855,20 @@
      return ZSTD_insertBtAndGetAllMatches(matches, ms, nextToUpdate3, ip, iHighLimit, dictMode, rep, ll0, lengthToBeat, mls);
  }
  
@@ -28,19 +28,16 @@ diff -ruN base/lib/compress/zstd_opt.c d1/lib/compress/zstd_opt.c
 +ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
 +void ZSTD_btPrefetch(const ZSTD_MatchState_t* ms, const BYTE* const ip, const BYTE* const iHighLimit, U32 const mls)
 +{
-+    const BYTE* p = ms->window.base + ms->nextToUpdate;
++    const BYTE* p = MAX(ms->window.base + ms->nextToUpdate, ip - 255);   /* limited, for long matches */
 +    if (iHighLimit - ip < 16) return;
-+    PREFETCH_L1(ms->hashTable + ZSTD_hashPtr(ip+8, ms->cParams.hashLog, mls));
-+    if (p < ip) {   /* skipped positions */
-+        for (p = MAX(p, ip - 255); p < ip; p++)
-+            PREFETCH_L1(ms->hashTable + ZSTD_hashPtr(p+8, ms->cParams.hashLog, mls));
-+    }
++    for (; p <= ip; p++)
++        PREFETCH_L1(ms->hashTable + ZSTD_hashPtr(p+8, ms->cParams.hashLog, mls));
 +}
 +
  #define ZSTD_BT_GET_ALL_MATCHES_FN(dictMode, mls) ZSTD_btGetAllMatches_##dictMode##_##mls
  
  #define GEN_ZSTD_BT_GET_ALL_MATCHES_(dictMode, mls)            \
-@@ -871,6 +888,21 @@
+@@ -871,6 +885,21 @@
          return ZSTD_btGetAllMatches_internal(                  \
                  matches, ms, nextToUpdate3, ip, iHighLimit,    \
                  rep, ll0, lengthToBeat, ZSTD_##dictMode, mls); \
@@ -62,7 +59,7 @@ diff -ruN base/lib/compress/zstd_opt.c d1/lib/compress/zstd_opt.c
      }
  
  #define GEN_ZSTD_BT_GET_ALL_MATCHES(dictMode)  \
-@@ -894,15 +926,20 @@
+@@ -894,15 +923,20 @@
  static ZSTD_getAllMatchesFn
  ZSTD_selectBtGetAllMatches(ZSTD_MatchState_t const* ms, ZSTD_dictMode_e const dictMode)
  {
@@ -78,7 +75,7 @@ diff -ruN base/lib/compress/zstd_opt.c d1/lib/compress/zstd_opt.c
 +        ZSTD_BT_GET_ALL_MATCHES_ARRAY(dictMatchState)   /* attached dictionary : the input is small */
 +    } };
      U32 const mls = BOUNDED(3, ms->cParams.minMatch, 6);
-+    int const largeTable = (ms->cParams.hashLog > 19);   /* >= 4 MB : srcSize > 256 KB, or unknown */
++    int const largeTable = (ms->cParams.hashLog > 18);   /* >= 4 MB : srcSize > 256 KB, or unknown */
      assert((U32)dictMode < 3);
      assert(mls - 3 < 4);
 -    return getAllMatchesFns[(int)dictMode][mls - 3];
