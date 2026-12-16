@@ -271,6 +271,8 @@ size_t ZSTD_DUBT_findBestMatch(ZSTD_MatchState_t* ms,
     DEBUGLOG(7, "ZSTD_DUBT_findBestMatch (%u) ", curr);
     assert(ip <= iend-8);   /* required for h calculation */
     assert(dictMode != ZSTD_dedicatedDictSearch);
+    /* prefetch the bucket of a later position : it's likely a cache miss */
+    if (iend - ip >= 16) PREFETCH_L1(hashTable + ZSTD_hashPtr(ip+8, hashLog, mls));
 
     /* reach end of unsorted candidates list */
     while ( (matchIndex > unsortLimit)

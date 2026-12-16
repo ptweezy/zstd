@@ -489,6 +489,8 @@ U32 ZSTD_insertBt1(
 
     assert(curr <= target);
     assert(ip <= iend-8);   /* required for h calculation */
+    /* prefetch the bucket of a later position : it's likely a cache miss */
+    if (iend - ip >= 16) PREFETCH_L1(hashTable + ZSTD_hashPtr(ip+8, hashLog, mls));
     hashTable[h] = curr;   /* Update Hash Table */
 
     assert(windowLow > 0);
@@ -646,6 +648,8 @@ ZSTD_insertBtAndGetAllMatches (
 
     size_t bestLength = lengthToBeat-1;
     DEBUGLOG(8, "ZSTD_insertBtAndGetAllMatches: current=%u", curr);
+    /* prefetch the bucket of a later position : it's likely a cache miss */
+    if (iLimit - ip >= 16) PREFETCH_L1(hashTable + ZSTD_hashPtr(ip+8, hashLog, mls));
 
     /* check repCode */
     assert(ll0 <= 1);   /* necessarily 1 or 0 */
