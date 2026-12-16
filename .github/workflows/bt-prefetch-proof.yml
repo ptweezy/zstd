@@ -28,8 +28,9 @@ jobs:
             python3 -m zipfile -e $f.zip . && rm $f.zip
             head -c 262144 $f > ../c/$f.q; head -c 100000 $f > ../c/$f.t
           done
+          head -c 524288 samba > ../c/dict512k; head -c 100000 samba > ../c/dict100k; tail -c +524289 samba | head -c 65536 > ../c/samba.d
           cd .. && cat c/dickens.t c/mozilla.t c/samba.t > c/tiny.bin
-          mkdir -p src; for v in base new n2 n3 n4 n5 n6; do mkdir src/$v && cp -r lib src/$v/lib; if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi; done
+          mkdir -p src; for v in base cand fin; do mkdir src/$v && cp -r lib src/$v/lib; if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi; done
       - name: proof
         run: |
           CCS=$(ls /usr/bin/ | grep -E "^(gcc|clang)-[0-9]+$" | sort -V | tr '\n' ' ')

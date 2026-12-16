@@ -69,6 +69,14 @@ int main(int argc, char** argv)
     step = chunk ? chunk : n; cap = ZSTD_compressBound(step);
     dst = (char*)malloc(cap); memset(dst, 1, cap);
     ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, level);
+    if (getenv("BENCH_DICT") != NULL) {   /* digested dictionary, attached to small inputs, copied for the others */
+        FILE* const df = fopen(getenv("BENCH_DICT"), "rb"); size_t dn; char* dict; ZSTD_CDict* cdict;
+        if (!df) return 1;
+        fseek(df, 0, SEEK_END); dn = (size_t)ftell(df); rewind(df);
+        dict = (char*)malloc(dn); if (fread(dict, 1, dn, df) != dn) return 1;
+        cdict = ZSTD_createCDict(dict, dn, level);
+        if (!cdict || ZSTD_isError(ZSTD_CCtx_refCDict(cctx, cdict))) return 1;
+    }
     setup();
     for (r = 0; r < passes; r++) {
         u64 a[4], b[4];
