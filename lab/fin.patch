@@ -1,22 +1,71 @@
-diff -ruN base/lib/compress/zstd_lazy.c fin/lib/compress/zstd_lazy.c
---- a/lib/compress/zstd_lazy.c	2026-12-15 11:14:57
-+++ b/lib/compress/zstd_lazy.c	2026-12-16 17:31:44
-@@ -400,6 +400,11 @@
+diff --git a/lib/common/compiler.h b/lib/common/compiler.h
+index 39e2cbc93..52c14d846 100644
+--- a/lib/common/compiler.h
++++ b/lib/common/compiler.h
+@@ -163,18 +163,28 @@
+  * `ptr` is only used as an address hint: it may point anywhere,
+  * including invalid or out-of-bounds memory, and is never accessed.
+  * Each variant below must therefore accept a `const void*` argument.
+- * can be disabled, by declaring NO_PREFETCH build macro */
++ * can be disabled, by declaring NO_PREFETCH build macro.
++ * ZSTD_PREFETCH_EMITS is 1 when they emit an instruction : elsewhere,
++ * code which only computes their address can be skipped. */
+ #if defined(NO_PREFETCH)
+ #  define PREFETCH_L1(ptr)  do { (void)(ptr); } while (0)  /* disabled */
+ #  define PREFETCH_L2(ptr)  do { (void)(ptr); } while (0)  /* disabled */
++#  define ZSTD_PREFETCH_EMITS 0
+ #else
+ #  if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86)) && !defined(_M_ARM64EC)  /* _mm_prefetch() is not defined outside of x86/x64 */
+ #    include <mmintrin.h>   /* https://msdn.microsoft.com/fr-fr/library/84szxsww(v=vs.90).aspx */
+ #    define PREFETCH_L1(ptr)  _mm_prefetch((const char*)(ptr), _MM_HINT_T0)
+ #    define PREFETCH_L2(ptr)  _mm_prefetch((const char*)(ptr), _MM_HINT_T1)
++#    define ZSTD_PREFETCH_EMITS 1
+ #  elif defined(__GNUC__) && ( (__GNUC__ >= 4) || ( (__GNUC__ == 3) && (__GNUC_MINOR__ >= 1) ) )
+ #    define PREFETCH_L1(ptr)  __builtin_prefetch((ptr), 0 /* rw==read */, 3 /* locality */)
+ #    define PREFETCH_L2(ptr)  __builtin_prefetch((ptr), 0 /* rw==read */, 2 /* locality */)
++#    if ((defined(__i386__) || defined(__x86_64__)) && !defined(__SSE__)) \
++       || (defined(__riscv) && !defined(__riscv_zicbop)) || defined(__wasm__)
++#      define ZSTD_PREFETCH_EMITS 0   /* no prefetch instruction */
++#    else
++#      define ZSTD_PREFETCH_EMITS 1
++#    endif
+ #  elif defined(__aarch64__)
+      /* The "Q" operand needs an lvalue, so cast to `const char*` before
+       * dereferencing: dereferencing a `const void*` is ill-formed in C
+@@ -182,9 +192,11 @@
+       * never faults, whatever the address. */
+ #    define PREFETCH_L1(ptr)  do { __asm__ __volatile__("prfm pldl1keep, %0" ::"Q"(*(const char*)(ptr))); } while (0)
+ #    define PREFETCH_L2(ptr)  do { __asm__ __volatile__("prfm pldl2keep, %0" ::"Q"(*(const char*)(ptr))); } while (0)
++#    define ZSTD_PREFETCH_EMITS 1
+ #  else
+ #    define PREFETCH_L1(ptr) do { (void)(ptr); } while (0)  /* disabled */
+ #    define PREFETCH_L2(ptr) do { (void)(ptr); } while (0)  /* disabled */
++#    define ZSTD_PREFETCH_EMITS 0
+ #  endif
+ #endif  /* NO_PREFETCH */
+ 
+diff --git a/lib/compress/zstd_lazy.c b/lib/compress/zstd_lazy.c
+index cade8d467..e66720eef 100644
+--- a/lib/compress/zstd_lazy.c
++++ b/lib/compress/zstd_lazy.c
+@@ -400,6 +400,12 @@ size_t ZSTD_BtFindBestMatch( ZSTD_MatchState_t* ms,
  {
      DEBUGLOG(7, "ZSTD_BtFindBestMatch");
      if (ip < ms->window.base + ms->nextToUpdate) return 0;   /* skipped area */
 +    /* When the hash table is large, reading a bucket is likely a cache miss :
 +     * prefetch the bucket needed 8 positions later.
-+     * By default, srcSize <= 256 KB uses mls == 4, or an attached dictionary : its table is small. */
-+    if (mls > 4 && dictMode != ZSTD_dictMatchState && iLimit - ip >= 16)
++     * By default, mls > 4 means srcSize > 256 KB or unknown : the table is 16 MB or more.
++     * An attached dictionary mostly serves small inputs. */
++    if (ZSTD_PREFETCH_EMITS && mls > 4 && dictMode != ZSTD_dictMatchState && iLimit - ip >= 16)
 +        PREFETCH_L1(ms->hashTable + ZSTD_hashPtr(ip+8, ms->cParams.hashLog, mls));
      ZSTD_updateDUBT(ms, ip, iLimit, mls);
      return ZSTD_DUBT_findBestMatch(ms, ip, iLimit, offBasePtr, mls, dictMode);
  }
-diff -ruN base/lib/compress/zstd_opt.c fin/lib/compress/zstd_opt.c
---- a/lib/compress/zstd_opt.c	2026-12-15 11:14:57
-+++ b/lib/compress/zstd_opt.c	2026-12-16 17:31:44
-@@ -855,6 +855,20 @@
+diff --git a/lib/compress/zstd_opt.c b/lib/compress/zstd_opt.c
+index ef88a1419..0268fbd17 100644
+--- a/lib/compress/zstd_opt.c
++++ b/lib/compress/zstd_opt.c
+@@ -855,6 +855,20 @@ U32 ZSTD_btGetAllMatches_internal(
      return ZSTD_insertBtAndGetAllMatches(matches, ms, nextToUpdate3, ip, iHighLimit, dictMode, rep, ll0, lengthToBeat, mls);
  }
  
@@ -37,7 +86,7 @@ diff -ruN base/lib/compress/zstd_opt.c fin/lib/compress/zstd_opt.c
  #define ZSTD_BT_GET_ALL_MATCHES_FN(dictMode, mls) ZSTD_btGetAllMatches_##dictMode##_##mls
  
  #define GEN_ZSTD_BT_GET_ALL_MATCHES_(dictMode, mls)            \
-@@ -871,6 +885,21 @@
+@@ -871,6 +885,21 @@ U32 ZSTD_btGetAllMatches_internal(
          return ZSTD_btGetAllMatches_internal(                  \
                  matches, ms, nextToUpdate3, ip, iHighLimit,    \
                  rep, ll0, lengthToBeat, ZSTD_##dictMode, mls); \
@@ -59,23 +108,25 @@ diff -ruN base/lib/compress/zstd_opt.c fin/lib/compress/zstd_opt.c
      }
  
  #define GEN_ZSTD_BT_GET_ALL_MATCHES(dictMode)  \
-@@ -894,15 +923,20 @@
+@@ -894,15 +923,22 @@ GEN_ZSTD_BT_GET_ALL_MATCHES(dictMatchState)
  static ZSTD_getAllMatchesFn
  ZSTD_selectBtGetAllMatches(ZSTD_MatchState_t const* ms, ZSTD_dictMode_e const dictMode)
  {
 -    ZSTD_getAllMatchesFn const getAllMatchesFns[3][4] = {
-+    static ZSTD_getAllMatchesFn const getAllMatchesFns[2][3][4] = { {
++    ZSTD_getAllMatchesFn const getAllMatchesFns[][3][4] = { {
          ZSTD_BT_GET_ALL_MATCHES_ARRAY(noDict),
          ZSTD_BT_GET_ALL_MATCHES_ARRAY(extDict),
          ZSTD_BT_GET_ALL_MATCHES_ARRAY(dictMatchState)
 -    };
++#if ZSTD_PREFETCH_EMITS
 +    }, {
 +        ZSTD_BT_GET_ALL_MATCHES_ARRAY(prefetch_noDict),
 +        ZSTD_BT_GET_ALL_MATCHES_ARRAY(prefetch_extDict),
-+        ZSTD_BT_GET_ALL_MATCHES_ARRAY(dictMatchState)   /* attached dictionary : the input is small */
++        ZSTD_BT_GET_ALL_MATCHES_ARRAY(dictMatchState)   /* attached dictionary : mostly small inputs */
++#endif
 +    } };
      U32 const mls = BOUNDED(3, ms->cParams.minMatch, 6);
-+    int const largeTable = (ms->cParams.hashLog > 19);   /* >= 4 MB : srcSize > 256 KB, or unknown */
++    int const largeTable = ZSTD_PREFETCH_EMITS && (ms->cParams.hashLog > 18);   /* >= 2 MB : srcSize > 128 KB, or unknown */
      assert((U32)dictMode < 3);
      assert(mls - 3 < 4);
 -    return getAllMatchesFns[(int)dictMode][mls - 3];
