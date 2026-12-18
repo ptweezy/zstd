@@ -400,6 +400,12 @@ size_t ZSTD_BtFindBestMatch( ZSTD_MatchState_t* ms,
 {
     DEBUGLOG(7, "ZSTD_BtFindBestMatch");
     if (ip < ms->window.base + ms->nextToUpdate) return 0;   /* skipped area */
+    /* When the hash table is large, reading a bucket is likely a cache miss :
+     * prefetch the bucket needed 8 positions later.
+     * By default, mls > 4 means srcSize > 256 KB or unknown : the table is 16 MB or more.
+     * An attached dictionary mostly serves small inputs. */
+    if (ZSTD_PREFETCH_EMITS && mls > 4 && dictMode != ZSTD_dictMatchState && iLimit - ip >= 16)
+        PREFETCH_L1(ms->hashTable + ZSTD_hashPtr(ip+8, ms->cParams.hashLog, mls));
     ZSTD_updateDUBT(ms, ip, iLimit, mls);
     return ZSTD_DUBT_findBestMatch(ms, ip, iLimit, offBasePtr, mls, dictMode);
 }

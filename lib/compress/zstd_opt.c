@@ -855,6 +855,20 @@ U32 ZSTD_btGetAllMatches_internal(
     return ZSTD_insertBtAndGetAllMatches(matches, ms, nextToUpdate3, ip, iHighLimit, dictMode, rep, ll0, lengthToBeat, mls);
 }
 
+/* ZSTD_btPrefetch() :
+ * The next search inserts all positions from nextToUpdate to ip into the tree.
+ * For each of them, prefetch the hash bucket needed 8 positions later :
+ * when the hash table is large, reading a bucket is likely a cache miss. */
+FORCE_INLINE_TEMPLATE
+ZSTD_ALLOW_POINTER_OVERFLOW_ATTR
+void ZSTD_btPrefetch(const ZSTD_MatchState_t* ms, const BYTE* const ip, const BYTE* const iHighLimit, U32 const mls)
+{
+    const BYTE* p = MAX(ms->window.base + ms->nextToUpdate, ip - 255);   /* limited, for long matches */
+    if (iHighLimit - ip < 16) return;
+    for (; p <= ip; p++)
+        PREFETCH_L1(ms->hashTable + ZSTD_hashPtr(p+8, ms->cParams.hashLog, mls));
+}
+
 #define ZSTD_BT_GET_ALL_MATCHES_FN(dictMode, mls) ZSTD_btGetAllMatches_##dictMode##_##mls
 
 #define GEN_ZSTD_BT_GET_ALL_MATCHES_(dictMode, mls)            \
@@ -871,6 +885,21 @@ U32 ZSTD_btGetAllMatches_internal(
         return ZSTD_btGetAllMatches_internal(                  \
                 matches, ms, nextToUpdate3, ip, iHighLimit,    \
                 rep, ll0, lengthToBeat, ZSTD_##dictMode, mls); \
+    }                                                          \
+    MEM_STATIC U32 ZSTD_BT_GET_ALL_MATCHES_FN(prefetch_##dictMode, mls)( \
+            ZSTD_match_t* matches,                             \
+            ZSTD_MatchState_t* ms,                             \
+            U32* nextToUpdate3,                                \
+            const BYTE* ip,                                    \
+            const BYTE* const iHighLimit,                      \
+            const U32 rep[ZSTD_REP_NUM],                       \
+            U32 const ll0,                                     \
+            U32 const lengthToBeat)                            \
+    {                                                          \
+        ZSTD_btPrefetch(ms, ip, iHighLimit, mls);              \
+        return ZSTD_BT_GET_ALL_MATCHES_FN(dictMode, mls)(      \
+                matches, ms, nextToUpdate3, ip, iHighLimit,    \
+                rep, ll0, lengthToBeat);                       \
     }
 
 #define GEN_ZSTD_BT_GET_ALL_MATCHES(dictMode)  \
@@ -894,15 +923,22 @@ GEN_ZSTD_BT_GET_ALL_MATCHES(dictMatchState)
 static ZSTD_getAllMatchesFn
 ZSTD_selectBtGetAllMatches(ZSTD_MatchState_t const* ms, ZSTD_dictMode_e const dictMode)
 {
-    ZSTD_getAllMatchesFn const getAllMatchesFns[3][4] = {
+    ZSTD_getAllMatchesFn const getAllMatchesFns[][3][4] = { {
         ZSTD_BT_GET_ALL_MATCHES_ARRAY(noDict),
         ZSTD_BT_GET_ALL_MATCHES_ARRAY(extDict),
         ZSTD_BT_GET_ALL_MATCHES_ARRAY(dictMatchState)
-    };
+#if ZSTD_PREFETCH_EMITS
+    }, {
+        ZSTD_BT_GET_ALL_MATCHES_ARRAY(prefetch_noDict),
+        ZSTD_BT_GET_ALL_MATCHES_ARRAY(prefetch_extDict),
+        ZSTD_BT_GET_ALL_MATCHES_ARRAY(dictMatchState)   /* attached dictionary : mostly small inputs */
+#endif
+    } };
     U32 const mls = BOUNDED(3, ms->cParams.minMatch, 6);
+    int const largeTable = ZSTD_PREFETCH_EMITS && (ms->cParams.hashLog > 18);   /* >= 2 MB : srcSize > 128 KB, or unknown */
     assert((U32)dictMode < 3);
     assert(mls - 3 < 4);
-    return getAllMatchesFns[(int)dictMode][mls - 3];
+    return getAllMatchesFns[largeTable][(int)dictMode][mls - 3];
 }
 
 /*************************
