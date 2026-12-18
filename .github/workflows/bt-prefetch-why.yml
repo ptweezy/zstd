@@ -1,5 +1,5 @@
 name: bt-prefetch-why
-# Throwaway check on my own fork: which source detail is gcc sensitive to on Neoverse N2 ?
+# Throwaway check on my own fork: 32-bit x86 without SSE, where the prefetch compiles to nothing.
 on:
   push:
     branches: [ bt-prefetch-why ]
@@ -12,20 +12,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04-arm, cc: gcc-13, n: 1 }
-          - { os: ubuntu-24.04-arm, cc: gcc-13, n: 2 }
-          - { os: ubuntu-24.04-arm, cc: gcc-13, n: 3 }
-          - { os: ubuntu-24.04-arm, cc: gcc-14, n: 1 }
-          - { os: ubuntu-24.04-arm, cc: gcc-14, n: 2 }
-          - { os: ubuntu-24.04-arm, cc: gcc-14, n: 3 }
-          - { os: ubuntu-26.04-arm, cc: gcc-15, n: 1 }
-          - { os: ubuntu-26.04-arm, cc: gcc-15, n: 2 }
-          - { os: ubuntu-26.04-arm, cc: gcc-15, n: 3 }
+          - { os: ubuntu-26.04, cc: gcc-15, n: 1 }
+          - { os: ubuntu-26.04, cc: gcc-15, n: 2 }
+          - { os: ubuntu-26.04, cc: clang-22, n: 1 }
+          - { os: ubuntu-26.04, cc: clang-22, n: 2 }
+          - { os: ubuntu-24.04, cc: gcc-13, n: 1 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 90
     env:
       CC: ${{ matrix.cc }}
       CF: -O3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
-      - run: bash lab/n2.sh
+      - run: bash lab/m32.sh
