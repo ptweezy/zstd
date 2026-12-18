@@ -163,18 +163,28 @@
  * `ptr` is only used as an address hint: it may point anywhere,
  * including invalid or out-of-bounds memory, and is never accessed.
  * Each variant below must therefore accept a `const void*` argument.
- * can be disabled, by declaring NO_PREFETCH build macro */
+ * can be disabled, by declaring NO_PREFETCH build macro.
+ * ZSTD_PREFETCH_EMITS is 1 when they emit an instruction : elsewhere,
+ * code which only computes their address can be skipped. */
 #if defined(NO_PREFETCH)
 #  define PREFETCH_L1(ptr)  do { (void)(ptr); } while (0)  /* disabled */
 #  define PREFETCH_L2(ptr)  do { (void)(ptr); } while (0)  /* disabled */
+#  define ZSTD_PREFETCH_EMITS 0
 #else
 #  if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86)) && !defined(_M_ARM64EC)  /* _mm_prefetch() is not defined outside of x86/x64 */
 #    include <mmintrin.h>   /* https://msdn.microsoft.com/fr-fr/library/84szxsww(v=vs.90).aspx */
 #    define PREFETCH_L1(ptr)  _mm_prefetch((const char*)(ptr), _MM_HINT_T0)
 #    define PREFETCH_L2(ptr)  _mm_prefetch((const char*)(ptr), _MM_HINT_T1)
+#    define ZSTD_PREFETCH_EMITS 1
 #  elif defined(__GNUC__) && ( (__GNUC__ >= 4) || ( (__GNUC__ == 3) && (__GNUC_MINOR__ >= 1) ) )
 #    define PREFETCH_L1(ptr)  __builtin_prefetch((ptr), 0 /* rw==read */, 3 /* locality */)
 #    define PREFETCH_L2(ptr)  __builtin_prefetch((ptr), 0 /* rw==read */, 2 /* locality */)
+#    if ((defined(__i386__) || defined(__x86_64__)) && !defined(__SSE__)) \
+       || (defined(__riscv) && !defined(__riscv_zicbop)) || defined(__wasm__)
+#      define ZSTD_PREFETCH_EMITS 0   /* no prefetch instruction */
+#    else
+#      define ZSTD_PREFETCH_EMITS 1
+#    endif
 #  elif defined(__aarch64__)
      /* The "Q" operand needs an lvalue, so cast to `const char*` before
       * dereferencing: dereferencing a `const void*` is ill-formed in C
@@ -182,9 +192,11 @@
       * never faults, whatever the address. */
 #    define PREFETCH_L1(ptr)  do { __asm__ __volatile__("prfm pldl1keep, %0" ::"Q"(*(const char*)(ptr))); } while (0)
 #    define PREFETCH_L2(ptr)  do { __asm__ __volatile__("prfm pldl2keep, %0" ::"Q"(*(const char*)(ptr))); } while (0)
+#    define ZSTD_PREFETCH_EMITS 1
 #  else
 #    define PREFETCH_L1(ptr) do { (void)(ptr); } while (0)  /* disabled */
 #    define PREFETCH_L2(ptr) do { (void)(ptr); } while (0)  /* disabled */
+#    define ZSTD_PREFETCH_EMITS 0
 #  endif
 #endif  /* NO_PREFETCH */
 
