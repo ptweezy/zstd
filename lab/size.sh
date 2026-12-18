@@ -1,6 +1,6 @@
 #!/bin/bash
 # exact sizes of the library, several builds, every version
-V="base cand new n2"; J=$(nproc)
+V="base fin"; J=$(nproc)
 for v in $V; do mkdir -p src/$v; git archive HEAD lib | tar x -C src/$v; if [ $v != base ]; then patch -s -p1 -d src/$v < lab/$v.patch; fi; done
 row() { # title, then the make arguments
   t="$1"; shift; l=""; b=0
@@ -22,6 +22,6 @@ for cc in $1; do
   row "no compressor above dfast" CC=$cc ZSTD_LIB_EXCLUDE_COMPRESSORS_GREEDY_AND_UP=1
 done
 echo "#### warnings as errors, with parts switched off"
-for cc in $1; do for v in new n2; do for d in "" -DNO_PREFETCH -DZSTD_NO_INLINE -DZSTD_EXCLUDE_BTLAZY2_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTOPT_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR "-DZSTD_EXCLUDE_BTOPT_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR" "-DZSTD_EXCLUDE_BTOPT_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTLAZY2_BLOCK_COMPRESSOR" "-DDEBUGLEVEL=2" "-std=c99 -pedantic" "-std=gnu90 -Wdeclaration-after-statement -Wno-long-long"; do
+for cc in $1; do for v in fin; do for d in "" -DNO_PREFETCH -DZSTD_NO_INLINE -DZSTD_EXCLUDE_BTLAZY2_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTOPT_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR "-DZSTD_EXCLUDE_BTOPT_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR" "-DZSTD_EXCLUDE_BTOPT_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR -DZSTD_EXCLUDE_BTLAZY2_BLOCK_COMPRESSOR" "-DDEBUGLEVEL=2" "-std=c99 -pedantic" "-std=gnu90 -Wdeclaration-after-statement -Wno-long-long"; do
   r=""; for f in zstd_opt zstd_lazy; do $cc -O2 -Wall -Wextra -Wundef -Wshadow -Wstrict-prototypes -Wpointer-arith -Wunused -Werror $d -Isrc/$v/lib -c src/$v/lib/compress/$f.c -o /dev/null 2> err.txt || r="$r $f FAILED: $(grep -m2 error err.txt)"; done; echo "$cc $v [$d] ${r:-ok}"
 done; done; done
